@@ -9,29 +9,21 @@ cd backend
 mvn test
 ```
 
-Current automated integration tests cover:
-- A valid signed relay request is accepted.
-- Repeating the same signed request is idempotent.
-- Reusing an intent ID with a different amount returns HTTP 409.
-- Tampering with a signed field causes signature verification to fail.
+Current backend integration tests cover successful signed relay acceptance, identical duplicate delivery, conflicting payload reuse, tampered signatures, and persistence of expired intents. Additional tests should cover malformed Base64, invalid amount precision, concurrent duplicate submissions, and PostgreSQL restart persistence.
 
-Additional backend tests still needed:
-- Expired intent behavior and persistence.
-- Invalid/malformed Base64 keys and signatures.
-- Missing fields, invalid amount precision, oversized identifiers and cryptographic fields.
-- Concurrent duplicate submissions and database uniqueness behavior.
-- Database restart/persistence using PostgreSQL rather than only in-memory H2.
+## Relay outbox behavior
 
-## Manual two-phone BLE test
+1. Install the relay app on a physical Android device.
+2. Configure a reachable HTTPS backend URL (HTTP is acceptable only on a trusted local test LAN).
+3. Send a valid intent over BLE and confirm the GATT write succeeds only after SQLite persistence.
+4. Disable network connectivity before sending. Confirm the pending count increases and the app does not claim backend acceptance.
+5. Restore connectivity. Confirm WorkManager uploads the item and the backend stores it.
+6. Kill the relay process and reboot the phone while an item is pending. Confirm WorkManager resumes the upload.
+7. Send the same intent twice. Confirm one outbox row is retained and backend idempotency prevents duplicate records.
+8. Send the same ID with a different payload. Confirm the local outbox rejects the conflicting payload.
+9. Return HTTP 400/409/410 and confirm the item becomes FAILED; return HTTP 500 and confirm automatic retry.
+10. Test malformed JSON, missing IDs, payloads over 480 bytes, Bluetooth permission denial, out-of-range disconnects, and Bluetooth disabled.
 
-1. Install sender and relay apps on two physical Android phones with BLE enabled.
-2. Start the backend on a computer reachable from the relay phone.
-3. Configure the relay URL to the computer's LAN address and start relay advertising.
-4. Create a signed intent on the sender and transfer it over BLE.
-5. Confirm the relay reports the backend response and verify the stored intent through the API.
-6. Stop the backend or disable relay network access. Confirm that the relay reports forwarding failure. A successful GATT write alone must not be treated as backend acceptance.
-7. Test out-of-range disconnects, app backgrounding/termination, Bluetooth disabled, permissions denied, duplicate writes, malformed JSON, and payloads over 480 bytes.
+## Limitations and evidence
 
-## Evidence and limitations
-
-The BLE checklist requires physical-device execution; a successful Android build does not prove radio interoperability. Record Android versions/device models, test date, backend response, and observed result when running these tests. Do not claim tests were performed unless you have run and recorded them.
+WorkManager provides persisted scheduling, but OEM battery restrictions can delay execution. This app still requires a foreground screen for BLE advertising and has no sender-facing end-to-end receipt. Record device model, Android version, backend response, and observed result for every physical-device test. Do not claim tests were run unless you have recorded them.
