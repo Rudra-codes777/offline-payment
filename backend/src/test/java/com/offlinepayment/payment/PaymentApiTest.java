@@ -1,35 +1,112 @@
 package com.offlinepayment.payment;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
-import java.nio.charset.StandardCharsets;import java.security.*;import java.time.Instant;import java.util.Base64;import java.util.UUID;
+
+import java.nio.charset.StandardCharsets;
+import java.security.*;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.UUID;
+
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
-@SpringBootTest @AutoConfigureMockMvc
+
+@SpringBootTest
+@AutoConfigureMockMvc
 class PaymentApiTest {
- @Autowired MockMvc mvc;
- private KeyPair keys() throws Exception {KeyPairGenerator g=KeyPairGenerator.getInstance("EC");g.initialize(256);return g.generateKeyPair();}
- private String body(String id,String amount,KeyPair pair,Instant now)throws Exception {
-  String sender="alice",recipient="bob",created=now.toString(),expires=now.plusSeconds(3600).toString();
-  String canonical=id+"\n"+sender+"\n"+recipient+"\n"+amount+"\n"+created+"\n"+expires;
-  Signature s=Signature.getInstance("SHA256withECDSA");s.initSign(pair.getPrivate());s.update(canonical.getBytes(StandardCharsets.UTF_8));
-  return "{\"id\":\""+id+"\",\"senderId\":\""+sender+"\",\"recipientId\":\""+recipient+"\",\"amount\":\""+amount+"\",\"createdAt\":\""+created+"\",\"expiresAt\":\""+expires+"\",\"signerPublicKey\":\""+Base64.getEncoder().encodeToString(pair.getPublic().getEncoded())+"\",\"signature\":\""+Base64.getEncoder().encodeToString(s.sign())+"\"}";
- }
- @Test void relayAcceptsAndIsIdempotent() throws Exception {
-  String id=UUID.randomUUID().toString(),json=body(id,"10.25",keys(),Instant.now());
-  mvc.perform(post("/api/v1/payments/relay").contentType(MediaType.APPLICATION_JSON).content(json)).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ACCEPTED"));
-  mvc.perform(post("/api/v1/payments/relay").contentType(MediaType.APPLICATION_JSON).content(json)).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id));
- }
- @Test void rejectsSameIdWithDifferentPayload() throws Exception {
-  String id=UUID.randomUUID().toString();KeyPair pair=keys();Instant now=Instant.now();
-  mvc.perform(post("/api/v1/payments/relay").contentType(MediaType.APPLICATION_JSON).content(body(id,"10.25",pair,now))).andExpect(status().isOk());
-  mvc.perform(post("/api/v1/payments/relay").contentType(MediaType.APPLICATION_JSON).content(body(id,"99.00",pair,now))).andExpect(status().isConflict());
- }
- @Test void rejectsTamperedSignature() throws Exception {
-  String json=body(UUID.randomUUID().toString(),"10.25",keys(),Instant.now()).replace("\"10.25\"","\"90.00\"");
-  mvc.perform(post("/api/v1/payments/relay").contentType(MediaType.APPLICATION_JSON).content(json)).andExpect(status().isUnauthorized());
- }
+    @Autowired
+    MockMvc mvc;
+
+    private KeyPair keys() throws Exception {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
+        generator.initialize(256);
+        return generator.generateKeyPair();
+    }
+
+    private String body(String id, String amount, KeyPair pair, Instant createdAt, Instant expiresAt)
+        throws Exception {
+        String sender = "alice";
+        String recipient = "bob";
+        String created = createdAt.toString();
+        String expires = expiresAt.toString();
+        String canonical = id + "\n" + sender + "\n" + recipient + "\n" + amount
+            + "\n" + created + "\n" + expires;
+
+        Signature signer = Signature.getInstance("SHA256withECDSA");
+        signer.initSign(pair.getPrivate());
+        signer.update(canonical.getBytes(StandardCharsets.UTF_8));
+
+        return "{\"id\":\"" + id + "\",\"senderId\":\"" + sender
+            + "\",\"recipientId\":\"" + recipient + "\",\"amount\":\"" + amount
+            + "\",\"createdAt\":\"" + created + "\",\"expiresAt\":\"" + expires
+            + "\",\"signerPublicKey\":\"" + Base64.getEncoder().encodeToString(pair.getPublic().getEncoded())
+            + "\",\"signature\":\"" + Base64.getEncoder().encodeToString(signer.sign()) + "\"}";
+    }
+
+    private String validBody(String id, String amount, KeyPair pair, Instant now) throws Exception {
+        return body(id, amount, pair, now, now.plusSeconds(3600));
+    }
+
+    @Test
+    void relayAcceptsAndIsIdempotent() throws Exception {
+        String id = UUID.randomUUID().toString();
+        String json = validBody(id, "10.25", keys(), Instant.now());
+
+        mvc.perform(post("/api/v1/payments/relay")
+                .contentType(MediaType.APPLICATION_JSON).content(json))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("ACCEPTED"));
+
+        mvc.perform(post("/api/v1/payments/relay")
+                .contentType(MediaType.APPLICATION_JSON).content(json))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.id").value(id));
+    }
+
+    @Test
+    void rejectsSameIdWithDifferentPayload() throws Exception {
+        String id = UUID.randomUUID().toString();
+        KeyPair pair = keys();
+        Instant now = Instant.now();
+
+        mvc.perform(post("/api/v1/payments/relay")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(validBody(id, "10.25", pair, now)))
+            .andExpect(status().isOk());
+
+        mvc.perform(post("/api/v1/payments/relay")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(validBody(id, "99.00", pair, now)))
+            .andExpect(status().isConflict());
+    }
+
+    @Test
+    void rejectsTamperedSignature() throws Exception {
+        String json = validBody(UUID.randomUUID().toString(), "10.25", keys(), Instant.now())
+            .replace("\"10.25\"", "\"90.00\"");
+
+        mvc.perform(post("/api/v1/payments/relay")
+                .contentType(MediaType.APPLICATION_JSON).content(json))
+            .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void expiredRelayIntentIsPersistedAsExpired() throws Exception {
+        String id = UUID.randomUUID().toString();
+        Instant created = Instant.now().minusSeconds(7200);
+        String json = body(id, "10.25", keys(), created, created.plusSeconds(3600));
+
+        mvc.perform(post("/api/v1/payments/relay")
+                .contentType(MediaType.APPLICATION_JSON).content(json))
+            .andExpect(status().isGone());
+
+        mvc.perform(get("/api/v1/payments/{id}", id))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("EXPIRED"));
+    }
 }
