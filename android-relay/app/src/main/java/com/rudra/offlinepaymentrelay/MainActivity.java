@@ -34,7 +34,7 @@ public class MainActivity extends Activity {
         title.setTextSize(22);
         layout.addView(title);
         api = new EditText(this);
-        api.setText(getPreferences(MODE_PRIVATE).getString("endpoint",
+        api.setText(getSharedPreferences("relay", MODE_PRIVATE).getString("endpoint",
             "http://10.0.2.2:8080/api/v1/payments/relay"));
         api.setHint("Backend relay URL");
         layout.addView(api);
@@ -65,7 +65,7 @@ public class MainActivity extends Activity {
             log.setText("Enter a valid HTTP(S) backend URL.");
             return;
         }
-        getPreferences(MODE_PRIVATE).edit().putString("endpoint", endpoint).apply();
+        getSharedPreferences("relay", MODE_PRIVATE).edit().putString("endpoint", endpoint).apply();
         BluetoothManager manager = getSystemService(BluetoothManager.class);
         BluetoothAdapter adapter = manager == null ? null : manager.getAdapter();
         if (adapter == null || !adapter.isEnabled()) {
@@ -114,7 +114,7 @@ public class MainActivity extends Activity {
                 try {
                     JSONObject json = new JSONObject(payload);
                     if (!json.has("id")) throw new IllegalArgumentException("Missing intent id");
-                    new RelayDatabase(MainActivity.this).enqueue(payload);
+                    RelayDatabase database = new RelayDatabase(MainActivity.this);\n                    try { database.enqueue(payload); } finally { database.close(); }
                     scheduleUpload();
                     runOnUiThread(() -> log.setText("Persisted BLE intent. " +
                         pendingCount() + " pending upload(s). BLE receipt means stored locally, not backend accepted."));
@@ -152,7 +152,7 @@ public class MainActivity extends Activity {
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, java.util.concurrent.TimeUnit.SECONDS)
             .build();
         WorkManager.getInstance(getApplicationContext()).enqueueUniqueWork(
-            "relay-outbox-upload", ExistingWorkPolicy.KEEP, request);
+            "relay-outbox-upload", ExistingWorkPolicy.APPEND_OR_REPLACE, request);
     }
 
     private int pendingCount() {
