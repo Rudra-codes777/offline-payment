@@ -20,7 +20,7 @@
 
 A successful GATT write response now means the relay committed the payload to its local SQLite database. It does **not** mean the backend accepted the intent. The relay uploads asynchronously and retries transient failures after connectivity returns. The sender still has no end-to-end receipt channel and cannot yet display authoritative backend acceptance.
 
-The outbox is at-least-once delivery: a process/device failure after the backend commits but before the relay deletes its row can cause a retry. Backend idempotency is therefore essential. Permanent HTTP 4xx failures remain in FAILED state and need operator inspection; this version does not yet expose a failed-items management screen.
+WorkManager upload work is chained so newly queued messages are not silently ignored while a prior upload job is running. The relay persists its configured endpoint in app-private preferences shared with the worker. The outbox is at-least-once delivery: a process/device failure after the backend commits but before the relay deletes its row can cause a retry. Backend idempotency is therefore essential. Permanent HTTP 4xx failures remain in FAILED state and need operator inspection; this version does not yet expose a failed-items management screen.
 
 ## Security and trust boundaries
 
