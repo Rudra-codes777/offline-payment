@@ -16,7 +16,7 @@ public final class RelayUploadWorker extends Worker {
         super(context, params);
     }
 
-    @NonNull @Override public Result doWork() {
+    @Override public Result doWork() {
         SharedPreferences prefs = getApplicationContext().getSharedPreferences("relay", Context.MODE_PRIVATE);
         String endpoint = prefs.getString("endpoint", "");
         if (endpoint == null || endpoint.isBlank()) return Result.retry();
