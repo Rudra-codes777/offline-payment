@@ -21,11 +21,13 @@ cd backend
 mvn spring-boot:run
 ```
 
-The default profile uses an in-memory H2 database at `http://localhost:8080`. H2 console is disabled by default. To enable it for local development only:
+The default profile uses an in-memory H2 database at `http://localhost:8080`. Flyway applies versioned SQL migrations; Hibernate validates the schema instead of modifying it automatically. H2 console is disabled by default. To enable it for local development only:
 
 ```bash
 mvn spring-boot:run -Dspring-boot.run.profiles=dev
 ```
+
+The optional PostgreSQL profile requires `DB_URL`, `DB_USER`, and `DB_PASSWORD` environment variables and runs the same Flyway migrations. For an existing database created before Flyway was added, inspect its schema and baseline it deliberately before enabling the production profile.
 
 ## Two-phone BLE demo
 
@@ -35,9 +37,9 @@ mvn spring-boot:run -Dspring-boot.run.profiles=dev
 4. In the relay app, set the URL to `http://YOUR_COMPUTER_LAN_IP:8080/api/v1/payments/relay`.
 5. Start relay advertising on phone B and keep the screen open.
 6. Create an intent on phone A and choose BLE transfer.
-7. The relay stores the payload locally before acknowledging the GATT write. Upload runs asynchronously when network connectivity is available. A BLE acknowledgement is not backend acceptance.
+7. The relay stores the payload locally before acknowledging the GATT write. The sender then removes its local copy. Upload runs asynchronously when network connectivity is available. A BLE acknowledgement is not backend acceptance.
 
-The sample Android apps permit cleartext HTTP for a controlled local demonstration. Use HTTPS for any remotely reachable deployment and do not expose the demo API publicly.
+Debug builds permit cleartext HTTP for a controlled local demonstration. Release builds disallow cleartext traffic and require HTTPS. Do not expose the demo API publicly.
 
 ## Signature and key continuity
 
