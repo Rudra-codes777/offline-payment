@@ -14,7 +14,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -26,11 +25,6 @@ interface SenderKeyRepository extends JpaRepository<SenderKeyEntity, String> {
     Optional<SenderKeyEntity> findBySenderIdForUpdate(@Param("senderId") String senderId);
 }
 
-/*
- * Retry once after a database uniqueness race. The first transaction has
- * rolled back by the time DataIntegrityViolationException reaches this facade.
- * The retry then reads the winner's row and applies normal idempotency checks.
- */
 @Service
 class PaymentService {
     private final PaymentWriteService writer;
@@ -43,6 +37,7 @@ class PaymentService {
         try {
             return writer.create(request, relay);
         } catch (DataIntegrityViolationException concurrentInsert) {
+            // A concurrent request may have inserted this intent or sender key first.
             return writer.create(request, relay);
         }
     }
@@ -62,7 +57,6 @@ class PaymentWriteService {
         this.senderKeys = senderKeys;
     }
 
-    // Persist EXPIRED before returning HTTP 410.
     @Transactional(noRollbackFor = ResponseStatusException.class)
     PaymentResponse create(PaymentRequest request, boolean relay) {
         validate(request);
@@ -101,14 +95,12 @@ class PaymentWriteService {
     }
 
     /*
-     * First valid signature pins a senderId to one public key. A later request
-     * cannot silently replace that key. This is key continuity/TOFU, NOT proof
-     * that the first claimant owns the senderId; see docs/SECURITY.md.
+     * First valid signature pins a senderId to one public key. This is TOFU,
+     * not proof that the first claimant owns the senderId.
      */
     private void verifyAndPinSenderKey(PaymentRequest request) {
         SenderKeyEntity registered = senderKeys.findBySenderIdForUpdate(request.senderId())
             .orElse(null);
-
         if (registered == null) {
             senderKeys.saveAndFlush(new SenderKeyEntity(
                 request.senderId(), request.signerPublicKey(), Instant.now()));
@@ -127,17 +119,13 @@ class PaymentWriteService {
         }
     }
 
-    private boolean samePersistedInstant(Instant stored, Instant incoming) {
-        return stored.truncatedTo(ChronoUnit.MICROS)
-            .equals(incoming.truncatedTo(ChronoUnit.MICROS));
-    }
-
+    /*
+     * The signature is verified against the exact canonical request before this
+     * comparison. Matching key + signature therefore proves that all signed
+     * fields match, without comparing timestamps after database precision loss.
+     */
     private void assertSamePayload(PaymentEntity payment, PaymentRequest request) {
         if (!payment.senderId.equals(request.senderId())
-            || !payment.recipientId.equals(request.recipientId())
-            || payment.amount.compareTo(request.amount()) != 0
-            || !samePersistedInstant(payment.createdAt, request.createdAt())
-            || !samePersistedInstant(payment.expiresAt, request.expiresAt())
             || !payment.signerPublicKey.equals(request.signerPublicKey())
             || !payment.signature.equals(request.signature())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Intent ID reused with different payload");
