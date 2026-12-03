@@ -14,8 +14,41 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: maven
-      - name: Test backend
+      - name: Test backend with H2
         run: mvn -f backend/pom.xml test
+
+  backend-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: offline
+          POSTGRES_PASSWORD: offline
+          POSTGRES_DB: offline_payment
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U offline -d offline_payment"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: jdbc:postgresql://localhost:5432/offline_payment
+      DB_USER: offline
+      DB_PASSWORD: offline
+      DB_DRIVER: org.postgresql.Driver
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Test backend with PostgreSQL and Flyway migrations
+        run: mvn -f backend/pom.xml test
+
   android:
     runs-on: ubuntu-latest
     steps:
