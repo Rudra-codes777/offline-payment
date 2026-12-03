@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 interface PaymentRepository extends JpaRepository<PaymentEntity, UUID> {}
@@ -21,8 +22,7 @@ class PaymentService {
         this.repo = repo;
     }
 
-    // Persist EXPIRED before returning HTTP 410. Other ResponseStatusExceptions
-    // are thrown before any mutation or after a read-only comparison.
+    // Persist EXPIRED before returning HTTP 410.
     @Transactional(noRollbackFor = ResponseStatusException.class)
     PaymentResponse create(PaymentRequest request, boolean relay) {
         validate(request);
@@ -68,12 +68,22 @@ class PaymentService {
         }
     }
 
+    /*
+     * SQL timestamp columns commonly retain microsecond precision. Normalize
+     * only for the database comparison; the signature still covers the exact
+     * original timestamp strings, and the signature itself is compared below.
+     */
+    private boolean samePersistedInstant(Instant stored, Instant incoming) {
+        return stored.truncatedTo(ChronoUnit.MICROS)
+            .equals(incoming.truncatedTo(ChronoUnit.MICROS));
+    }
+
     private void assertSamePayload(PaymentEntity payment, PaymentRequest request) {
         if (!payment.senderId.equals(request.senderId())
             || !payment.recipientId.equals(request.recipientId())
             || payment.amount.compareTo(request.amount()) != 0
-            || !payment.createdAt.equals(request.createdAt())
-            || !payment.expiresAt.equals(request.expiresAt())
+            || !samePersistedInstant(payment.createdAt, request.createdAt())
+            || !samePersistedInstant(payment.expiresAt, request.expiresAt())
             || !payment.signerPublicKey.equals(request.signerPublicKey())
             || !payment.signature.equals(request.signature())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Intent ID reused with different payload");
