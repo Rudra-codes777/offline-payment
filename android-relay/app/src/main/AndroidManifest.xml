@@ -5,10 +5,11 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30"/>
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE"/>
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+
     <application
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:label="Offline Payment Relay"
-        android:usesCleartextTraffic="true">
+        android:usesCleartextTraffic="${allowCleartextTraffic}">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
