@@ -37,7 +37,8 @@ The optional PostgreSQL profile requires `DB_URL`, `DB_USER`, and `DB_PASSWORD` 
 4. In the relay app, set the URL to `http://YOUR_COMPUTER_LAN_IP:8080/api/v1/payments/relay`.
 5. Start relay advertising on phone B and keep the screen open.
 6. Create an intent on phone A and choose BLE transfer.
-7. The relay stores the payload locally before acknowledging the GATT write. The sender then removes its local copy. Upload runs asynchronously when network connectivity is available. A BLE acknowledgement is not backend acceptance.
+7. The sender requests a 512-byte ATT MTU before writing. A 480-byte application payload needs an MTU of at least 483 bytes; the actual one-write limit is the negotiated MTU minus 3. If the device negotiates less, the app fails safely and retains the sender copy because fragmentation is not implemented.
+8. The relay stores the payload locally before acknowledging the GATT write. The sender then removes its local copy. Upload runs asynchronously when network connectivity is available. A BLE acknowledgement is not backend acceptance.
 
 Debug builds permit cleartext HTTP for a controlled local demonstration. Release builds disallow cleartext traffic and require HTTPS. Do not expose the demo API publicly.
 
