@@ -1,6 +1,6 @@
 # Security assessment — educational prototype
 
-## Implemented integrity control
+## Implemented integrity and key-continuity controls
 
 The sender creates a P-256 ECDSA key pair in Android Keystore. Each intent is signed with `SHA256withECDSA` over this canonical UTF-8 message:
 
@@ -13,32 +13,37 @@ createdAt
 expiresAt
 ```
 
-The public key and signature travel with the intent. The backend verifies the signature before accepting or storing the intent. Altering a signed field without a matching private key causes verification to fail. On supported devices, the private key is held by Android Keystore and is not exported by this application.
+The backend verifies the signature before storing or accepting an intent. The first valid signed request for a `senderId` pins that ID to its public key in the `sender_signing_keys` table. Later requests using a different key for the same ID are rejected. The backend locks an existing sender-key row while checking it, which serializes key checks for an already registered sender.
+
+This is a **trust-on-first-use (TOFU) continuity check**, not full sender authentication.
 
 ## Critical trust limitation
 
-The public key is self-presented inside the intent. The backend verifies possession of the corresponding private key, but does **not** prove that the key belongs to the claimed `senderId`. A client can generate its own key pair and submit a request claiming another sender ID.
+The first claimant can still generate a key pair and claim an arbitrary `senderId`. There is no authenticated account enrollment, identity proof, operator approval workflow, key rotation endpoint, or revocation workflow. A database administrator would currently need to manage a sender-key row to replace or revoke a pinned key.
 
-There is currently no authenticated enrollment flow, server-side public-key registry, account-to-key binding, device revocation, or key rotation. Do not describe the current signature check as sender authentication.
+Do not describe the current mechanism as verified real-world identity or account ownership. It prevents silent key replacement after first use, but cannot establish who was entitled to claim the ID initially.
 
-## Transport and relay limitations
+## Transport and relay controls / limitations
 
-- The sample Android manifests allow cleartext HTTP to support a local LAN demo. Use HTTPS for any non-local deployment and do not expose this API publicly.
-- The BLE characteristic is writable without an application-layer encryption protocol. A signature detects payload modification but does not provide confidentiality.
-- The relay endpoint has no authentication or device authorization.
-- The relay acknowledges the BLE GATT write before backend forwarding finishes. BLE acknowledgement is not proof of backend acceptance.
-- The relay has no durable outbox, retry scheduler, or end-to-end receipt path to the sender.
+- The relay stores received payloads in a SQLite outbox before acknowledging a GATT write (for write-with-response clients).
+- WorkManager uploads pending rows when network connectivity is available. Delivery is at-least-once; backend idempotency is required to make retries safe.
+- HTTP 408, 425, 429, 5xx, and I/O failures are retried with WorkManager backoff. Other 4xx responses are retained as FAILED.
+- Failed outbox rows have no management or retry UI yet.
+- The sample Android manifests allow cleartext HTTP for a local LAN demo. Use HTTPS for any non-local deployment and do not expose this API publicly.
+- The BLE characteristic has no application-layer encryption or fragmentation. A signature detects modification but does not provide confidentiality.
+- The relay endpoint has no relay-device authentication or authorization.
+- The sender does not receive a signed end-to-end backend receipt. A GATT acknowledgement means the relay stored the bytes locally, not that the backend accepted the intent.
 - The sender queue is stored in SharedPreferences rather than a transactional local database.
 
 ## Required work before any real sensitive use
 
-1. Add authenticated sender enrollment and bind registered public keys to authenticated sender accounts. Reject unregistered, revoked, or mismatched keys.
-2. Define key rotation and revocation; consider Android hardware-backed key attestation only as one input to a reviewed enrollment protocol.
+1. Add authenticated sender enrollment with account-to-key binding; do not rely on TOFU as identity.
+2. Add controlled key rotation and revocation, with audit history.
 3. Authenticate relay devices and protect relay-to-backend traffic with HTTPS and short-lived credentials.
-4. Add a durable relay outbox, retry/backoff policy, idempotent delivery, and an authenticated end-to-end backend receipt.
-5. Define replay/expiry policy and rate limits; add audit logs and monitoring.
-6. Review BLE pairing/bonding and an application-layer confidentiality protocol. Do not assume a signature encrypts data.
-7. Remove development-only cleartext networking and H2 console access from deployed builds.
-8. Complete security testing and obtain an independent review.
+4. Add an authenticated end-to-end backend receipt and a sender acknowledgement path.
+5. Add rate limits, replay policy, audit logs, monitoring, and abuse controls.
+6. Review BLE pairing/bonding and an application-layer confidentiality protocol.
+7. Remove development-only cleartext networking from release builds.
+8. Complete concurrency, persistence, device interoperability, and independent security testing.
 
 This repository is an educational simulation only. Never use real payment credentials, real financial data, or real money with it.
