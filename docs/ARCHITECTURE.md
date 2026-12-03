@@ -14,7 +14,7 @@
 
 - `android/`: sender UI, SharedPreferences queue, Keystore signing, BLE scanner/client, direct HTTP sync.
 - `android-relay/`: GATT server/advertiser, SQLite durable outbox, WorkManager network-constrained uploader.
-- `backend/`: Spring Boot REST API, signature verification, first-use sender-key pinning, JPA persistence, H2 default database and optional PostgreSQL profile.
+- `backend/`: Spring Boot REST API, signature verification, first-use sender-key pinning, JPA persistence, Flyway schema migrations, H2 default database and optional PostgreSQL profile.
 - `protocol/`: JSON Schema for the signed request body.
 
 ## Delivery semantics
@@ -22,6 +22,10 @@
 A successful GATT write response means the relay committed the payload to its local SQLite database. The sender then removes its copy. It does **not** mean the backend accepted the intent. The relay uploads asynchronously and retries transient failures after connectivity returns. The sender still has no end-to-end receipt channel and cannot yet display authoritative backend acceptance.
 
 WorkManager upload work is chained so newly queued messages are not silently ignored while a prior upload job is running. The relay persists its configured endpoint in app-private preferences shared with the worker. The outbox is at-least-once delivery: a process/device failure after the backend commits but before the relay deletes its row can cause a retry. Backend idempotency is therefore essential. Permanent HTTP 4xx failures remain in FAILED state and need operator inspection; this version does not yet expose a failed-items management screen.
+
+## Database lifecycle
+
+Flyway migrations create the payment-intent and sender-key tables. Hibernate runs in schema-validation mode rather than applying implicit production schema changes. The PostgreSQL profile uses the same migrations. Existing non-empty databases created before Flyway was introduced must be inspected and baselined deliberately before enabling migrations.
 
 ## Security and trust boundaries
 
@@ -33,4 +37,4 @@ This is an educational payment-intent relay simulation, not UPI, a wallet, payme
 
 ## Remaining work before production-like use
 
-Do not use this prototype for real money or sensitive financial data. A substantially different security design is required: authenticated user/device enrollment, key-to-account binding and revocation, relay authentication, encrypted transport, authenticated end-to-end receipts, BLE fragmentation/reassembly, sender-visible delivery status, database migrations, rate limits, audit logs, monitoring, and independent security review.
+Do not use this prototype for real money or sensitive financial data. A substantially different security design is required: authenticated user/device enrollment, key-to-account binding and revocation, relay authentication, encrypted transport, authenticated end-to-end receipts, BLE fragmentation/reassembly, sender-visible delivery status, schema migration rehearsal, rate limits, audit logs, monitoring, and independent security review.
