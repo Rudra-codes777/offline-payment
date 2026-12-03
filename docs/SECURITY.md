@@ -13,6 +13,8 @@ createdAt
 expiresAt
 ```
 
+The app suggests a sender ID derived from a SHA-256 fingerprint of its Android Keystore public key. This reduces accidental sender-ID collisions between separately installed demo clients, but the field remains editable and is not an identity credential.
+
 The backend verifies the signature before storing or accepting an intent. The first valid signed request for a `senderId` pins that ID to its public key in the `sender_signing_keys` table. Later requests using a different key for the same ID are rejected. The backend locks an existing sender-key row while checking it, which serializes key checks for an already registered sender.
 
 This is a **trust-on-first-use (TOFU) continuity check**, not full sender authentication.
