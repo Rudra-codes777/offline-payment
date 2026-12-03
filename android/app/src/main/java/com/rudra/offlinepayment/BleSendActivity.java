@@ -4,7 +4,6 @@ import android.Manifest;
 import android.app.Activity;
 import android.bluetooth.*;
 import android.bluetooth.le.*;
-import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.*;
 import android.widget.*;
@@ -19,6 +18,7 @@ public class BleSendActivity extends Activity {
     private TextView status;
     private String payload;
     private boolean scanning;
+    private int negotiatedMtu = 23;
 
     private boolean hasScanPermissions() {
         return Build.VERSION.SDK_INT < 31 ||
@@ -53,10 +53,18 @@ public class BleSendActivity extends Activity {
                 return;
             }
             if (newState == BluetoothProfile.STATE_CONNECTED) {
-                bluetoothGatt.discoverServices();
+                // A 480-byte single write requires an ATT MTU of at least 483 bytes.
+                boolean requested = bluetoothGatt.requestMtu(512);
+                if (!requested) bluetoothGatt.discoverServices();
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                runOnUiThread(() -> status.setText("Disconnected. If not acknowledged, the sender item remains queued."));
+                runOnUiThread(() -> status.setText(
+                    "Disconnected. If not acknowledged, the sender item remains queued."));
             }
+        }
+
+        @Override public void onMtuChanged(BluetoothGatt bluetoothGatt, int mtu, int statusCode) {
+            if (statusCode == BluetoothGatt.GATT_SUCCESS) negotiatedMtu = mtu;
+            bluetoothGatt.discoverServices();
         }
 
         @Override public void onServicesDiscovered(BluetoothGatt bluetoothGatt, int statusCode) {
@@ -73,8 +81,11 @@ public class BleSendActivity extends Activity {
             }
 
             byte[] bytes = payload == null ? new byte[0] : payload.getBytes(StandardCharsets.UTF_8);
-            if (bytes.length == 0 || bytes.length > BleContract.MAX_PAYLOAD_BYTES) {
-                runOnUiThread(() -> status.setText("Intent is empty or too large for this BLE frame."));
+            int maximumWriteBytes = Math.min(BleContract.MAX_PAYLOAD_BYTES, negotiatedMtu - 3);
+            if (bytes.length == 0 || bytes.length > maximumWriteBytes) {
+                runOnUiThread(() -> status.setText("Intent is " + bytes.length +
+                    " bytes, but this connection supports " + maximumWriteBytes +
+                    " bytes per write. BLE fragmentation is not implemented; sender copy remains queued."));
                 return;
             }
 
