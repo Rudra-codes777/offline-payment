@@ -9,7 +9,7 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Durable relay inbox/outbox. A GATT success response is sent only after this insert commits. */
+/** Durable relay outbox. A GATT success response follows a committed insert. */
 final class RelayDatabase extends SQLiteOpenHelper {
     private static final String NAME = "relay-outbox.db";
     private static final int VERSION = 1;
@@ -25,40 +25,46 @@ final class RelayDatabase extends SQLiteOpenHelper {
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        // Versioned migrations must be added here before changing VERSION.
+        // Add a versioned migration here before incrementing VERSION.
     }
 
     synchronized boolean enqueue(String payload) throws Exception {
         JSONObject json = new JSONObject(payload);
         String id = json.getString("id");
-        if (id.isBlank() || id.length() > 64) throw new IllegalArgumentException("Invalid intent id");
+        if (id.trim().isEmpty() || id.length() > 64) {
+            throw new IllegalArgumentException("Invalid intent id");
+        }
+
         SQLiteDatabase db = getWritableDatabase();
-        try (Cursor c = db.query("relay_outbox", new String[]{"payload"}, "intent_id=?",
-                new String[]{id}, null, null, null)) {
-            if (c.moveToFirst()) {
-                if (!payload.equals(c.getString(0))) {
+        try (Cursor cursor = db.query("relay_outbox", new String[]{"payload"},
+                "intent_id=?", new String[]{id}, null, null, null)) {
+            if (cursor.moveToFirst()) {
+                if (!payload.equals(cursor.getString(0))) {
                     throw new IllegalStateException("Intent ID already exists with different payload");
                 }
-                return false; // exact duplicate is safe and remains queued
+                return false;
             }
         }
+
         ContentValues values = new ContentValues();
         values.put("intent_id", id);
         values.put("payload", payload);
         values.put("state", "PENDING");
         values.put("received_at", System.currentTimeMillis());
-        if (db.insertOrThrow("relay_outbox", null, values) == -1) {
-            throw new IllegalStateException("Could not persist relay payload");
-        }
+        db.insertOrThrow("relay_outbox", null, values);
         return true;
     }
 
     synchronized List<OutboxItem> pending(int limit) {
         List<OutboxItem> items = new ArrayList<>();
-        try (Cursor c = getReadableDatabase().query("relay_outbox",
+        try (Cursor cursor = getReadableDatabase().query("relay_outbox",
                 new String[]{"intent_id", "payload", "attempts"},
-                "state='PENDING'", null, null, null, "received_at ASC", Integer.toString(limit))) {
-            while (c.moveToNext()) items.add(new OutboxItem(c.getString(0), c.getString(1), c.getInt(2)));
+                "state='PENDING'", null, null, null, "received_at ASC",
+                Integer.toString(limit))) {
+            while (cursor.moveToNext()) {
+                items.add(new OutboxItem(cursor.getString(0), cursor.getString(1),
+                    cursor.getInt(2)));
+            }
         }
         return items;
     }
@@ -68,24 +74,42 @@ final class RelayDatabase extends SQLiteOpenHelper {
     }
 
     synchronized void retrying(String id, String error) {
-        ContentValues v = new ContentValues();
-        v.put("attempts", "attempts + 1");
-        v.put("last_error", error == null ? "Temporary forwarding failure" : error.substring(0, Math.min(240, error.length())));
-        getWritableDatabase().execSQL("UPDATE relay_outbox SET attempts=attempts+1,last_error=? WHERE intent_id=?",
-                new Object[]{v.getAsString("last_error"), id});
+        String safeError = error == null ? "Temporary forwarding failure"
+            : error.substring(0, Math.min(240, error.length()));
+        getWritableDatabase().execSQL(
+            "UPDATE relay_outbox SET attempts=attempts+1,last_error=? WHERE intent_id=?",
+            new Object[]{safeError, id});
     }
 
     synchronized void rejected(String id, String error) {
-        ContentValues v = new ContentValues();
-        v.put("state", "FAILED");
-        v.put("last_error", error == null ? "Backend rejected intent" : error.substring(0, Math.min(240, error.length())));
-        getWritableDatabase().update("relay_outbox", v, "intent_id=?", new String[]{id});
+        ContentValues values = new ContentValues();
+        values.put("state", "FAILED");
+        String safeError = error == null ? "Backend rejected intent" : error;
+        values.put("last_error", safeError.substring(0, Math.min(240, safeError.length())));
+        getWritableDatabase().update("relay_outbox", values, "intent_id=?",
+            new String[]{id});
     }
 
     synchronized int pendingCount() {
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM relay_outbox WHERE state='PENDING'", null)) {
-            return c.moveToFirst() ? c.getInt(0) : 0;
+        try (Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT COUNT(*) FROM relay_outbox WHERE state='PENDING'", null)) {
+            return cursor.moveToFirst() ? cursor.getInt(0) : 0;
         }
     }
+
+    static final class OutboxItem {
+        private final String id;
+        private final String payload;
+        private final int attempts;
+
+        OutboxItem(String id, String payload, int attempts) {
+            this.id = id;
+            this.payload = payload;
+            this.attempts = attempts;
+        }
+
+        String id() { return id; }
+        String payload() { return payload; }
+        int attempts() { return attempts; }
+    }
 }
-record OutboxItem(String id, String payload, int attempts) {}
