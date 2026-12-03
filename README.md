@@ -44,9 +44,9 @@ Debug builds permit cleartext HTTP for a controlled local demonstration. Release
 
 ## Signature and key continuity
 
-The sender signs these UTF-8 fields joined by newline, in this exact order: `id`, `senderId`, `recipientId`, `amount`, `createdAt`, `expiresAt`. The algorithm is ECDSA P-256 with SHA-256 (`SHA256withECDSA`). The private key is generated in Android Keystore. The request carries the Base64-encoded X.509 public key and signature.
+The sender signs these UTF-8 fields joined by newline, in this exact order: `id`, `senderId`, `recipientId`, `amount`, `createdAt`, `expiresAt`. The algorithm is ECDSA P-256 with SHA-256 (`SHA256withECDSA`). The private key is generated in Android Keystore. The request carries the Base64-encoded X.509 public key and signature. By default, the app derives its suggested sender ID from a fingerprint of that public key, so separate device keys do not accidentally share the demo ID.
 
-The backend pins a sender ID to the first public key that submits a valid signature; subsequent key changes for that sender ID are rejected. **This is trust-on-first-use, not authenticated identity**: the first claimant can still claim an arbitrary sender ID. There is no account enrollment or proof that the initial sender ID belongs to that person.
+The backend pins a sender ID to the first public key that submits a valid signature; subsequent key changes for that sender ID are rejected. **This is trust-on-first-use, not authenticated identity**: the first claimant can still claim an arbitrary sender ID, and the editable sender ID is not account enrollment.
 
 ## Delivery guarantees and limitations
 
