@@ -26,11 +26,12 @@ Do not describe the current mechanism as verified real-world identity or account
 ## Transport and relay controls / limitations
 
 - The relay stores received payloads in a SQLite outbox before acknowledging a GATT write (for write-with-response clients).
+- The sender requests an ATT MTU of 512; the actual single-write capacity is the negotiated MTU minus 3, capped at 480 application bytes. If the negotiated capacity is too small, the sender refuses the transfer and keeps its local copy. Fragmentation is not implemented.
 - WorkManager uploads pending rows when network connectivity is available. Delivery is at-least-once; backend idempotency is required to make retries safe.
 - HTTP 408, 425, 429, 5xx, and I/O failures are retried with WorkManager backoff. Other 4xx responses are retained as FAILED.
 - Failed outbox rows have no management or retry UI yet.
-- The sample Android manifests allow cleartext HTTP for a local LAN demo. Use HTTPS for any non-local deployment and do not expose this API publicly.
-- The BLE characteristic has no application-layer encryption or fragmentation. A signature detects modification but does not provide confidentiality.
+- The sample Android debug manifests allow cleartext HTTP to support a local LAN demo. Release manifests disallow cleartext traffic; use HTTPS for any non-local deployment.
+- BLE has no application-layer encryption. A signature detects modification but does not provide confidentiality.
 - The relay endpoint has no relay-device authentication or authorization.
 - The sender does not receive a signed end-to-end backend receipt. A GATT acknowledgement means the relay stored the bytes locally, not that the backend accepted the intent.
 - The sender queue is stored in SharedPreferences rather than a transactional local database.
