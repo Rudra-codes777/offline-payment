@@ -28,9 +28,8 @@ class PaymentApiTest {
         return generator.generateKeyPair();
     }
 
-    private String body(String id, String amount, KeyPair pair, Instant createdAt, Instant expiresAt)
-        throws Exception {
-        String sender = "alice";
+    private String bodyAs(String sender, String id, String amount, KeyPair pair,
+                          Instant createdAt, Instant expiresAt) throws Exception {
         String recipient = "bob";
         String created = createdAt.toString();
         String expires = expiresAt.toString();
@@ -49,7 +48,9 @@ class PaymentApiTest {
     }
 
     private String validBody(String id, String amount, KeyPair pair, Instant now) throws Exception {
-        return body(id, amount, pair, now, now.plusSeconds(3600));
+        String sender = "sender-" +
+            Base64.getEncoder().encodeToString(pair.getPublic().getEncoded()).substring(0, 12);
+        return bodyAs(sender, id, amount, pair, now, now.plusSeconds(3600));
     }
 
     @Test
@@ -86,6 +87,24 @@ class PaymentApiTest {
     }
 
     @Test
+    void rejectsSenderKeyReplacement() throws Exception {
+        String sender = "key-pinning-" + UUID.randomUUID();
+        Instant now = Instant.now();
+
+        mvc.perform(post("/api/v1/payments/relay")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(bodyAs(sender, UUID.randomUUID().toString(), "10.25",
+                    keys(), now, now.plusSeconds(3600))))
+            .andExpect(status().isOk());
+
+        mvc.perform(post("/api/v1/payments/relay")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(bodyAs(sender, UUID.randomUUID().toString(), "10.25",
+                    keys(), now.plusSeconds(1), now.plusSeconds(3601))))
+            .andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void rejectsTamperedSignature() throws Exception {
         String json = validBody(UUID.randomUUID().toString(), "10.25", keys(), Instant.now())
             .replace("\"10.25\"", "\"90.00\"");
@@ -99,7 +118,8 @@ class PaymentApiTest {
     void expiredRelayIntentIsPersistedAsExpired() throws Exception {
         String id = UUID.randomUUID().toString();
         Instant created = Instant.now().minusSeconds(7200);
-        String json = body(id, "10.25", keys(), created, created.plusSeconds(3600));
+        String json = bodyAs("expired-" + UUID.randomUUID(), id, "10.25",
+            keys(), created, created.plusSeconds(3600));
 
         mvc.perform(post("/api/v1/payments/relay")
                 .contentType(MediaType.APPLICATION_JSON).content(json))
