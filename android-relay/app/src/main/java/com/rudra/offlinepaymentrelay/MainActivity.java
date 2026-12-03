@@ -191,6 +191,10 @@ public class MainActivity extends Activity {
     };
 
     private void scheduleUpload() {
+        if (pendingCount() == 0) return;
+        String endpoint = getSharedPreferences("relay", MODE_PRIVATE).getString("endpoint", "");
+        if (endpoint == null || endpoint.trim().isEmpty()) return;
+
         Constraints constraints = new Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED).build();
         OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(RelayUploadWorker.class)
