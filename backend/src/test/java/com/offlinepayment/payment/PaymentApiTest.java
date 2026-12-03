@@ -48,8 +48,10 @@ class PaymentApiTest {
     }
 
     private String validBody(String id, String amount, KeyPair pair, Instant now) throws Exception {
+        byte[] fingerprint = MessageDigest.getInstance("SHA-256")
+            .digest(pair.getPublic().getEncoded());
         String sender = "sender-" +
-            Base64.getEncoder().encodeToString(pair.getPublic().getEncoded()).substring(0, 12);
+            Base64.getUrlEncoder().withoutPadding().encodeToString(fingerprint).substring(0, 16);
         return bodyAs(sender, id, amount, pair, now, now.plusSeconds(3600));
     }
 
