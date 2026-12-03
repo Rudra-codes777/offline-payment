@@ -46,7 +46,7 @@ Do not describe the current mechanism as verified real-world identity or account
 4. Add an authenticated end-to-end backend receipt and a sender acknowledgement path.
 5. Add rate limits, replay policy, audit logs, monitoring, and abuse controls.
 6. Review BLE pairing/bonding and an application-layer confidentiality protocol.
-7. Remove development-only cleartext networking from release builds.
+7. Add a production-specific network security configuration and verify certificate trust/rotation while keeping cleartext disabled in release builds.
 8. Complete concurrency, persistence, device interoperability, and independent security testing.
 
 This repository is an educational simulation only. Never use real payment credentials, real financial data, or real money with it.
