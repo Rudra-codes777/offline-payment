@@ -9,7 +9,7 @@ cd backend
 mvn test
 ```
 
-The backend test suite covers:
+Flyway creates the H2 schema before Hibernate validates it. The backend test suite covers:
 - Signed relay acceptance.
 - Identical duplicate delivery, including timestamp precision loss during persistence.
 - Conflicting payload reuse of an intent ID.
@@ -32,6 +32,12 @@ CI also assembles both Android applications. A green CI build does not replace p
 9. Send the same ID with a different payload. Confirm the local outbox rejects the conflicting payload.
 10. Return HTTP 400/409/410 and confirm the item becomes FAILED; return HTTP 408/429/500 and confirm automatic retry.
 11. Test malformed JSON, missing IDs, payloads over 480 bytes, Bluetooth permission denial, out-of-range disconnects, and Bluetooth disabled.
+
+## Database migration checks
+
+- Run the Flyway migrations against a clean H2 database and verify Hibernate schema validation passes.
+- Run the migrations against a clean PostgreSQL database before enabling the production profile.
+- For a pre-existing database, inspect and baseline the schema deliberately; do not disable validation to hide drift.
 
 ## Evidence requirements
 
