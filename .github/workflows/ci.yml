@@ -70,7 +70,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Assemble sender
+      - name: Assemble sender debug
         run: gradle -p android :app:assembleDebug
-      - name: Assemble relay
+      - name: Assemble sender release
+        run: gradle -p android :app:assembleRelease
+      - name: Assemble relay debug
         run: gradle -p android-relay :app:assembleDebug
+      - name: Assemble relay release
+        run: gradle -p android-relay :app:assembleRelease
