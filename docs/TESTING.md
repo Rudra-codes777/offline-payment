@@ -12,6 +12,7 @@ mvn test
 Flyway creates the H2 schema before Hibernate validates it. The backend test suite covers:
 - Signed relay acceptance.
 - Identical duplicate delivery, including timestamp precision loss during persistence.
+- Concurrent identical retries for the same intent ID.
 - Conflicting payload reuse of an intent ID.
 - Rejection of a changed public key for an already pinned sender ID.
 - Tampered signatures.
