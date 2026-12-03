@@ -1,25 +1,65 @@
 package com.offlinepayment.payment;
 
 import jakarta.validation.Valid;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Optional;
 import java.util.UUID;
 
 interface PaymentRepository extends JpaRepository<PaymentEntity, UUID> {}
 
+interface SenderKeyRepository extends JpaRepository<SenderKeyEntity, String> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select k from SenderKeyEntity k where k.senderId = :senderId")
+    Optional<SenderKeyEntity> findBySenderIdForUpdate(@Param("senderId") String senderId);
+}
+
+/*
+ * Retry once after a database uniqueness race. The first transaction has
+ * rolled back by the time DataIntegrityViolationException reaches this facade.
+ * The retry then reads the winner's row and applies normal idempotency checks.
+ */
 @Service
 class PaymentService {
-    private final PaymentRepository repo;
+    private final PaymentWriteService writer;
 
-    PaymentService(PaymentRepository repo) {
+    PaymentService(PaymentWriteService writer) {
+        this.writer = writer;
+    }
+
+    PaymentResponse create(PaymentRequest request, boolean relay) {
+        try {
+            return writer.create(request, relay);
+        } catch (DataIntegrityViolationException concurrentInsert) {
+            return writer.create(request, relay);
+        }
+    }
+
+    PaymentResponse get(UUID id) {
+        return writer.get(id);
+    }
+}
+
+@Service
+class PaymentWriteService {
+    private final PaymentRepository repo;
+    private final SenderKeyRepository senderKeys;
+
+    PaymentWriteService(PaymentRepository repo, SenderKeyRepository senderKeys) {
         this.repo = repo;
+        this.senderKeys = senderKeys;
     }
 
     // Persist EXPIRED before returning HTTP 410.
@@ -29,6 +69,7 @@ class PaymentService {
         if (!IntentSignatureVerifier.verify(request)) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid sender signature");
         }
+        verifyAndPinSenderKey(request);
 
         PaymentEntity payment = repo.findById(request.id()).orElse(null);
         if (payment != null) {
@@ -59,6 +100,24 @@ class PaymentService {
             .response();
     }
 
+    /*
+     * First valid signature pins a senderId to one public key. A later request
+     * cannot silently replace that key. This is key continuity/TOFU, NOT proof
+     * that the first claimant owns the senderId; see docs/SECURITY.md.
+     */
+    private void verifyAndPinSenderKey(PaymentRequest request) {
+        SenderKeyEntity registered = senderKeys.findBySenderIdForUpdate(request.senderId())
+            .orElse(null);
+
+        if (registered == null) {
+            senderKeys.saveAndFlush(new SenderKeyEntity(
+                request.senderId(), request.signerPublicKey(), Instant.now()));
+        } else if (!registered.signerPublicKey.equals(request.signerPublicKey())) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,
+                "Sender signing key does not match the key pinned for this sender ID");
+        }
+    }
+
     private void validate(PaymentRequest request) {
         if (request.senderId().equals(request.recipientId())
             || request.createdAt().isAfter(Instant.now().plusSeconds(60))
@@ -68,11 +127,6 @@ class PaymentService {
         }
     }
 
-    /*
-     * SQL timestamp columns commonly retain microsecond precision. Normalize
-     * only for the database comparison; the signature still covers the exact
-     * original timestamp strings, and the signature itself is compared below.
-     */
     private boolean samePersistedInstant(Instant stored, Instant incoming) {
         return stored.truncatedTo(ChronoUnit.MICROS)
             .equals(incoming.truncatedTo(ChronoUnit.MICROS));
