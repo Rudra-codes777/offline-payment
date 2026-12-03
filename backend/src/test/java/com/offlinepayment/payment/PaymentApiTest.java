@@ -12,7 +12,9 @@ import java.security.*;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.UUID;
+import java.util.concurrent.*;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -69,6 +71,29 @@ class PaymentApiTest {
                 .contentType(MediaType.APPLICATION_JSON).content(json))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.id").value(id));
+    }
+
+    @Test
+    void concurrentIdenticalRetriesRemainIdempotent() throws Exception {
+        String json = validBody(UUID.randomUUID().toString(), "12.50", keys(), Instant.now());
+
+        mvc.perform(post("/api/v1/payments/relay")
+                .contentType(MediaType.APPLICATION_JSON).content(json))
+            .andExpect(status().isOk());
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Callable<Integer> retry = () -> mvc.perform(post("/api/v1/payments/relay")
+                    .contentType(MediaType.APPLICATION_JSON).content(json))
+                .andReturn().getResponse().getStatus();
+
+            Future<Integer> first = pool.submit(retry);
+            Future<Integer> second = pool.submit(retry);
+            assertEquals(200, first.get(10, TimeUnit.SECONDS));
+            assertEquals(200, second.get(10, TimeUnit.SECONDS));
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test
